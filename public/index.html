@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HLS Player with Plyr.io on Netlify</title>
+<link rel="stylesheet" href="https://cdn.plyr.io/3.7.8/plyr.css" />
+<style>
+  body { background:#222; color:#fff; font-family: Arial, sans-serif; text-align:center; padding:2em; }
+  video { max-width: 720px; width: 90vw; border-radius: 8px; }
+  #status { margin-top: 1em; }
+</style>
+</head>
+<body>
+<h1>HLS Player (Plyr.io + Netlify Proxy)</h1>
+<video id="player" playsinline controls crossorigin="anonymous"></video>
+<div id="status">Loading stream...</div>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script src="https://cdn.plyr.io/3.7.8/plyr.polyfilled.js"></script>
+<script>
+  // Detect user's OS from user agent
+  function detectOS() {
+    const userAgent = navigator.userAgent || navigator.vendor || window.opera;
+    if (/windows phone/i.test(userAgent)) return "Windows Phone";
+    if (/win/i.test(userAgent)) return "Windows";
+    if (/android/i.test(userAgent)) return "Android";
+    if (/linux/i.test(userAgent)) return "Linux";
+    if (/iPad|iPhone|iPod/.test(userAgent) && !window.MSStream) return "iOS";
+    if (/macintosh|mac os x/i.test(userAgent)) return "macOS";
+    return "Unknown";
+  }
+
+  console.log('User OS:', detectOS());
+  
+  const video = document.getElementById('player');
+  const status = document.getElementById('status');
+  
+  // Netlify function proxy URL
+  const proxiedUrl = '/.netlify/functions/proxy/ssai/event/JIwqLAVqRiOJQFp6IlZSKw/master.m3u8';
+
+  if (Hls.isSupported()) {
+    const hls = new Hls();
+
+    hls.loadSource(proxiedUrl);
+    hls.attachMedia(video);
+
+    hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      status.textContent = 'Stream loaded!';
+      
+      const player = new Plyr(video, {
+        controls: [
+          'play-large', 'play', 'progress', 'current-time', 'mute',
+          'volume', 'settings', 'fullscreen'
+        ],
+        settings: ['quality']
+      });
+      
+      // Setup quality switching
+      const levels = hls.levels.map(l => l.height).filter(Boolean);
+      const qualityOptions = [...new Set(levels)].reverse();
+
+      player.on('qualitychange', event => {
+        const quality = event.detail.quality;
+        if (quality === 'auto') {
+          hls.currentLevel = -1; // Auto quality
+        } else {
+          const levelIndex = hls.levels.findIndex(l => l.height === quality);
+          hls.currentLevel = levelIndex;
+        }
+      });
+
+      player.options.quality = {
+        default: qualityOptions[0] || 'auto',
+        options: qualityOptions.length ? qualityOptions : ['auto']
+      };
+    });
+
+    hls.on(Hls.Events.ERROR, (event, data) => {
+      status.textContent = `Error: ${data.details}`;
+      console.error('HLS error', data);
+    });
+  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = proxiedUrl;
+    const player = new Plyr(video);
+    player.on('ready', () => {
+      status.textContent = 'Stream loaded (native HLS)';
+    });
+  } else {
+    status.textContent = 'HLS not supported in this browser';
+  }
+</script>
+</body>
+</html>
